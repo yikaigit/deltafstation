@@ -1,20 +1,15 @@
 # DeltaFStation .gitignore
 
-# 数据文件夹（默认忽略，按白名单放行）
+# 数据文件夹（本地运行数据，不入库）
 data/*
 data_cache/
-!data/strategies/
-!data/strategies/*.py
-!data/raw/
-data/raw/*
-!data/raw/symbols_dict_miniqmt.json
-!data/raw/symbols_dict_baostock.json
-# yfinance 遗留样本已归档到 data/raw/_legacy_yfinance/（不再入库）
-data/raw/_legacy_yfinance/
-# 复权事件表与落盘元数据：随数据量增长，按白名单只放行目录本身
+# 复权事件表与落盘元数据
 data/adjust/
 data/meta/
 data/quality/
+
+# 前端
+frontend/node_modules/
 
 # Python
 __pycache__/

@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 import pytest
 
@@ -52,16 +54,20 @@ class TestPages:
         assert res.status_code == 404
         assert "<html" in res.data.decode("utf-8").lower()
 
-    def test_static_css_served(self, client):
-        res = client.get("/static/css/app.css")
-        assert res.status_code == 200
-        assert b"--primary" in res.data
+    def test_frontend_assets_served(self, client):
+        """构建产物里的 /assets/* 资源都能被 Flask 正确托管。"""
+        from backend.app import DIST_DIR
 
-    @pytest.mark.parametrize("name", ["common.js", "index.js", "data.js", "scores.js", "backtest.js"])
-    def test_static_js_served(self, client, name):
-        res = client.get(f"/static/js/{name}")
-        assert res.status_code == 200
-        assert len(res.data) > 500
+        index = DIST_DIR / "index.html"
+        if not index.exists():
+            pytest.skip("前端尚未构建（执行 df build）")
+        html = index.read_text(encoding="utf-8")
+        assets = re.findall(r'(?:src|href)="(/assets/[^"]+)"', html)
+        assert assets, "index.html 应引用 /assets/ 下的构建产物"
+        for url in assets:
+            res = client.get(url)
+            assert res.status_code == 200, url
+            assert len(res.data) > 100
 
 
 class TestHealth:

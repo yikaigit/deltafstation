@@ -297,6 +297,19 @@ class TestUpdateDaily:
         env["ingest"].update_daily("2024-01-10")
         assert len(env["lake"].read("bars")) == before
 
+    def test_update_daily_ensures_calendar(self, env, monkeypatch):
+        """BUG-001：每日更新前必须对齐交易日历，否则会一直「更新」旧日期。"""
+        calls = []
+
+        def fake_ensure(start="2008-01-01", end=None):
+            calls.append(end)
+            return 0
+
+        monkeypatch.setattr(env["calendar"], "ensure", fake_ensure)
+        result = env["ingest"].update_daily("2024-01-10")
+        assert len(calls) == 1 and pd.Timestamp(calls[0]) == pd.Timestamp("2024-01-10")
+        assert result["trade_date"] == "2024-01-10"
+
 
 class TestDateNormalization:
     """回归：传给数据源的日期必须是纯 YYYY-MM-DD。

@@ -1,7 +1,9 @@
-# DeltaFStation 系统规格（v1.0 · 待评审）
+# DeltaFStation 系统规格（v2.0）
 
-> 本文是后续实现的唯一依据。评审通过后按 §10 的分阶段计划开工。
-> 前序文档：`docs/gap-analysis-and-roadmap.md`（改造评估）、`docs/scoring-engine-design.md`（因子体系细节）。
+> 本文是 DeltaFStation v2 的设计与实施记录。
+> 可验收需求已结构化到 `docs/requirements.md`（REQ 编号 + Given/When/Then 验收标准），
+> 两者口径冲突时以 `requirements.md` 为准并回头修本文。
+> 历史评估稿（改造评估、因子设计、数据源选型）已归档删除，有效结论并入本文及文末附录。
 
 ---
 
@@ -43,7 +45,7 @@
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ 前端（Jinja2 + 原生 JS + ECharts）                             │
+│ 前端（React + TypeScript + Ant Design + ECharts，Vite 构建）     │
 │ 首页 │ 数据管理 │ 每日打分 │ 回测中心                          │
 └───────────────────────┬──────────────────────────────────────┘
                         │ REST /api/*
@@ -470,6 +472,11 @@ Factor(
 
 ## 8. 前端设计（4 页）
 
+> 技术栈：React 18 + TypeScript（strict）+ React Router + Ant Design 5 + ECharts 5，Vite 构建；
+> `npm run build` 先跑 `tsc --noEmit` 再打包，接口数据结构集中在 `src/types.ts`。
+> 构建产物在 `frontend/dist`，由 Flask 托管（`/assets/*` 静态资源，四个页面路由回退到 `index.html`）。
+> 统一请求层带全局 loading 进度条与错误提示，按钮操作均有 loading/禁用态。
+
 ### 8.1 首页
 - 数据状态卡：覆盖标的数、最新交易日、最后更新时间、数据质量（ERROR/WARN 数）。
 - 今日概览：评级分布柱状图、行业平均分热力条、Top10 / Bottom10 榜。
@@ -569,7 +576,7 @@ baostock, TA-Lib, PyYAML, requests, scipy, pyportfolioopt
 | 删除 | 交易/实盘/模拟/AI Agent/MCP 相关 22 个 py、6 个旧 API、7 篇过时文档、旧策略与全部旧前端 |
 | 新增核心 | `config.py`（YAML+深合并+点号取值）、`lake.py`（Parquet+DuckDB 幂等 upsert）、`meta_db.py`（SQLite 三表）、`snapshots.py`（按日快照）、`validator.py`（由 data_validator 改名） |
 | 新增 API | `/api/universe`、`/api/data/status`、`/api/data/quality`、`/api/scores`、`/api/scores/industries`、`/api/scores/<code>`、`/api/score-versions`、`/api/backtests`、`/api/jobs`、`/api/health` |
-| 新增前端 | `app.css` 设计系统、`base.html` 骨架、4 页模板 + 5 个 JS 模块 |
+| 新增前端 | `frontend/src`：React + Ant Design 四页（首页/数据管理/每日打分/回测中心）、统一请求层与 ECharts 封装 |
 | 测试 | 121 个单元测试通过；4 页冒烟（空态/有数据两态）；DOM id 静态一致性；jsdom 运行时冒烟含抽屉交互 |
 | 辅助脚本 | `smoke_test.py`、`check_dom_ids.py`、`frontend_smoke.cjs`、`preview_with_sample.py` |
 
@@ -1071,3 +1078,55 @@ NODE_PATH=<node-workspace>/node_modules node scripts/frontend_smoke.cjs http://1
 1. **每日任务执行时间**：默认 18:00（baostock 当日数据通常 17:30 后可取），可改。
 2. **回测基准**：暂用沪深300 价格指数（不含分红），报告中标注口径差异；是否接受？
 3. **P4 之前的幸存者偏差**：初期用当前 HS300 成分回测 2008 年起区间，报告标注 `survivorship_bias=true`；是否接受，还是先只回测近 5 年？
+
+---
+
+## 附录 A：实施后的实测事实（截至 2026-12）
+
+### A.1 数据
+
+- 标的池 HS300 300 只；`bars` 1,048,825 行（2008-01-02 ~ 2026-10-16）；近 5 年区间 1,211 个交易日。
+- 数据质量：ERROR 0 / WARN 20（19 只停牌填充行 + 1 只主板新股前 5 日无涨跌幅限制）。
+- 复权因子 `back_factor` 中位数约 3.2、95 分位 40.8（茅台约 7、格力约 156）；原始价 > 500 元仅 1 只。
+- 复权因子 6 只非单调（`sh.600372/600760/601607`、`sz.000001/000002/000568`），已与 baostock 官方后复权价逐位对账，属数据源重算，非本地算错。
+- 每年约 45~63/300 只因后复权价虚高被误判「买不起一手」——这是复权记账的产物，不是市场事实。
+
+### A.2 回测记账口径（改代码前必读）
+
+两层记账，各自自洽、不要互相换算：
+
+- **现金 = 真实元**；目标股数 = `权重 × 净值 / 不复权价`，向下取整到一手。
+- **持仓 = time-0 股数 `eff`**：买入 `eff += 股数/back_factor`，卖出 `eff -= 股数/back_factor`；持仓市值 = `eff × 后复权价(t)`；对外股数 = `eff × 当日 back_factor` 向下取整。
+- 依据：后复权价 = 不复权价 × f(t)，表示「1 股自上市持有、分红再投、到 t 日的真实现金价值」，因此 `(股数/f)×(p×f) = 股数×p` 与现金扣减严格相等，净值无跳变。
+- 禁止用「后复权净值 / 后复权价」算股数（会把真实现金按个股 f 缩水）；禁止把买入时原始股数当当前持股。
+- 不足一手的残值留在 `eff` 里计净值，但不参与交易（`current_shares` 用 `round_lot`）。
+- 所有指标/均线必须多读历史：`bench_close` 多读 500 自然日，否则 MA200 恒 NaN。
+
+### A.3 打分版本
+
+- 默认版本 **v2.0.0**（六维：趋势 .24 / 动量 .18 / 量能 .14 / 风险 .10 / 估值 .18 / 质量 .16，30 因子）。
+- v1.0.0 / v1.1.0 / v2.0.0 快照保留，三份不可混用（同股同日 `score_pct` 不可比）。
+- `downside_vol` 必须 `ret.clip(upper=0.0)`（`where(ret<0, 0.0)` 会把 NaN 改 0，而该因子 direction=-1，零风险会变成最高分）。
+- 财务时点按 `notice_date` 展开，绝不能用 `report_date`（前视 1~3 个月）；TTM 先差分还原单季再滚 4 季。
+- 全量快照 v1.1.0 实测 367,714 行 / 1250 天，重算约 16s；v2.0.0 快照约 1157 笔回测基线。
+
+### A.4 回测基线（HS300 近 5 年）
+
+| 版本 | 总收益 | 年化 | Sharpe | 最大回撤 |
+|---|---|---|---|---|
+| v2.0.0 | +18.74% | 3.61% | 0.340 | −22.23% |
+| v1.1.0 | +24.18% | 4.57% | 0.378 | −23.05% |
+
+- 账本守恒核对：成交按「现金 ± 股数×不复权价 ± 费用」逐日回放，与引擎净值最大绝对偏差 0.10 元 / 相对 1.1e-7。
+- 技术四维在样本内 IC 全负、48 对因子高相关（`roc_60 ≡ rs_60`），改打分前先看 `data/reports/factor_eval_v2.0.0.csv`。
+
+### A.5 工程约定
+
+- 跑测试必须用 `./.venv/Scripts/python.exe`（系统 Python 缺 TA-Lib 且 pandas 版本不对）。
+- 前端已迁到 React 18 + TypeScript（`strict`）+ Ant Design 5 + ECharts 5 + Vite；`npm run build` 先 `tsc --noEmit`。接口契约集中在 `frontend/src/types.ts`，请求层 `api.ts` 用泛型 `get<T>/post<T>/del<T>`，不再保留 JS/JSX 源文件。
+- 统一命令入口 `df.bat`（`df start|build|web|test|score|backtest|update|backfill|eval`），文件必须保持纯 ASCII + CRLF（含中文或 `chcp` 会让 cmd 解析标签失败）。
+- 测试隔离：任何会写快照或数据湖的夹具都要 monkeypatch `load_config` 并 `get_config.cache_clear()`，否则 `get_score_store()` 会把合成样本写进真实 `data/snapshots`。
+- `lake.read` 给了 `start/end` 但 `columns` 不含 `date` 时，必须在同一次 `to_table` 里带出 date 做掩码。
+- `catch_up` 的标的池从传入 lake 取（universe → bars → 全局 ingest），不要直接问 `ingest.universe`。
+- 测试盲区：合成面板的 `factor` 恒 1，`tests/unit/test_backtest_engine.py::TestBackFactorAccounting` 专治非单位复权因子记账。
+

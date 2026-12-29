@@ -88,6 +88,10 @@ class GapReport:
     #: 需要补的交易日（各数据集缺口的并集，升序）
     days_to_fill: List[str] = field(default_factory=list)
     note: str = ""
+    #: 本地交易日历最后一天（用于判断日历是否过期）
+    calendar_last: Optional[str] = None
+    #: 日历最后一天早于 as_of/今天 → 目标交易日被截断，体检结果不可信
+    calendar_stale: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -98,6 +102,8 @@ class GapReport:
             "days_to_fill": self.days_to_fill,
             "days_to_fill_count": len(self.days_to_fill),
             "note": self.note,
+            "calendar_last": self.calendar_last,
+            "calendar_stale": self.calendar_stale,
         }
 
 
@@ -149,11 +155,13 @@ def gap_report(
     体检要发现的东西。这里统一按窗口扫，用「已存在日期集合」做差集，
     逻辑简单且不会漏。
     """
-    from .calendar import get_calendar
+    from .calendar import Calendar
 
     cfg = cfg or get_config()
     lake = lake or get_lake()
-    calendar = get_calendar()
+    # 用传入的 lake 构造日历（而不是 get_calendar() 的全局湖），
+    # 这样临时湖/测试里看到的日历与体检用的是同一份数据。
+    calendar = Calendar(cfg, lake)
 
     today = pd.Timestamp(as_of).normalize() if as_of else pd.Timestamp.today().normalize()
     # 目标日 = 不晚于 as_of 的最近交易日。
@@ -163,6 +171,13 @@ def gap_report(
         target = today
     target = pd.Timestamp(target).normalize()
 
+    # 日历过期检测：日历最后一天早于基准日，说明目标日被旧日历截断了。
+    # 典型场景：日历只回填到 11-17，今天 12-29，target 被算成 11-17，
+    # 窗口内「数据已齐」，看起来一切正常，其实 12 月完全没进入视野。
+    cov = calendar.coverage()
+    calendar_last = cov.get("last_date")
+    calendar_stale = bool(calendar_last and pd.Timestamp(calendar_last) < today)
+
     window_start = calendar.shift(target, -(int(lookback_days) - 1))
     if window_start is None:  # pragma: no cover
         window_start = target - pd.Timedelta(days=int(lookback_days * 1.6))
@@ -171,13 +186,15 @@ def gap_report(
     days = _trading_days_between(calendar, window_start, target)
     if len(days) == 0:
         return GapReport(as_of=str(today.date()), target=str(target.date()),
-                         complete=True, note="区间内没有交易日")
+                         complete=True, note="区间内没有交易日",
+                         calendar_last=calendar_last, calendar_stale=calendar_stale)
 
     start_str = days[0].strftime("%Y-%m-%d")
     end_str = days[-1].strftime("%Y-%m-%d")
     expected = {pd.Timestamp(d).normalize() for d in days}
 
-    report = GapReport(as_of=str(today.date()), target=str(target.date()))
+    report = GapReport(as_of=str(today.date()), target=str(target.date()),
+                       calendar_last=calendar_last, calendar_stale=calendar_stale)
     union: set = set()
 
     for name in ("bars", "index_bars", "valuation"):
@@ -201,6 +218,11 @@ def gap_report(
         report.note = (
             f"{start_str} ~ {end_str} 共 {len(days)} 个交易日，"
             f"缺 {len(report.days_to_fill)} 天需要补"
+        )
+    if calendar_stale:
+        report.note += (
+            f"；但交易日历止于 {calendar_last}（早于 {today.date()}），"
+            f"目标交易日可能被截断，请刷新日历后重新体检"
         )
     return report
 
@@ -283,6 +305,25 @@ def catch_up(
         if progress:
             progress(max(0.0, min(1.0, ratio)), message)
 
+    # 先刷新交易日历：日历过期会把 target 截断在旧日期，体检就会误判
+    # 「数据已齐」而什么都不做（BUG-001：日历停在 11-17，12 月完全没进视野）。
+    # Calendar.ensure 内部只在「日历最后一天 < 基准日」时才联网，
+    # 平时（日历已覆盖到今天之后 30 天）是一次本地读，不产生网络请求。
+    # 刷新失败不阻断补齐：沿用旧日历继续跑，至少把旧窗口内的缺口补掉。
+    from .calendar import Calendar
+
+    calendar = Calendar(cfg, lake)
+    calendar_refreshed = False
+    try:
+        before = calendar.coverage().get("last_date")
+        calendar.ensure(end=as_of)
+        after = calendar.coverage().get("last_date")
+        calendar_refreshed = bool(before != after)
+        if calendar_refreshed:
+            logger.info("交易日历已刷新：%s → %s", before, after)
+    except Exception as exc:  # 网络失败等
+        logger.warning("刷新交易日历失败，沿用本地日历：%s", exc)
+
     report = report or gap_report(cfg=cfg, lake=lake, as_of=as_of,
                                  lookback_days=lookback_days)
     result: Dict[str, object] = {
@@ -290,6 +331,7 @@ def catch_up(
         "filled_days": [],
         "status": "complete",
         "message": "",
+        "calendar_refreshed": calendar_refreshed,
     }
 
     ingest = get_ingest()
@@ -344,12 +386,46 @@ def catch_up(
     landed = landed_report(lake, target, codes, benchmark=benchmark)
     result["landed"] = landed
 
+    scorer = get_scorer() if score else None
+
+    def _score_days(score_days: List[str], start_ratio: float) -> str:
+        """对指定交易日逐日打分，返回最后一天（用于自检）。"""
+        emit(start_ratio, "打分")
+        summaries = []
+        for index, day in enumerate(score_days, 1):
+            emit(
+                start_ratio + (0.92 - start_ratio) * (index - 1) / len(score_days),
+                f"打分 {day}（{index}/{len(score_days)}）",
+            )
+            try:
+                summaries.append(
+                    scorer.score_day(trade_date=day, version=version, write=True)
+                )
+            except Exception as exc:
+                logger.warning("打分 %s 失败：%s", day, exc)
+                summaries.append({"trade_date": day, "error": str(exc)})
+        result["scored_days"] = [s.get("trade_date") or s.get("error") for s in summaries]
+        return score_days[-1]
+
     if not landed["ok"]:
         result["status"] = "pending" if not days else "partial"
+        # 目标日（通常是今天）数据源还没出，但**更早的缺口是完整交易日**：
+        # 先把它们打分，不能因为「今天还没出」把 11 月到昨天的分数也拖着不写。
+        # 目标日本身绝不打分（半天的数据算成正式分数比没分更糟）。
+        earlier = [d for d in days if d < target]
+        if scorer is not None and earlier:
+            last_scored = _score_days(earlier, 0.65)
+            emit(0.92, "自检")
+            result["self_check"] = self_check(lake, last_scored, version=version)
         result["message"] = (
             f"baostock 尚未提供 {target} 的完整行情"
             f"（已到 {landed['bars']}/{landed['codes']} 只），请稍后重试。"
             f"通常收盘后 17:00~18:00 才可用。"
+            + (
+                f"已先补齐并打分 {len(earlier)} 个交易日（至 {earlier[-1]}）。"
+                if scorer is not None and earlier
+                else ""
+            )
         )
         return result
 
@@ -363,24 +439,11 @@ def catch_up(
 
     # 打分：对**缺口区间每一天**都打分，而不是只打最后一天 ——
     # 否则补了 3 天数据却只有 1 天有分数，第二天做回测会发现中间是空的。
-    emit(0.65, "打分")
-    scorer = get_scorer()
-    score_days = days or [target]
-    summaries = []
-    for index, day in enumerate(score_days, 1):
-        emit(0.65 + 0.25 * (index - 1) / len(score_days), f"打分 {day}（{index}/{len(score_days)}）")
-        try:
-            summaries.append(
-                scorer.score_day(trade_date=day, version=version, write=True)
-            )
-        except Exception as exc:
-            logger.warning("打分 %s 失败：%s", day, exc)
-            summaries.append({"trade_date": day, "error": str(exc)})
-    result["scored_days"] = [s.get("trade_date") or s.get("error") for s in summaries]
+    last_scored = _score_days(days or [target], 0.65)
 
     # 自检：分数覆盖与六维完整度
     emit(0.92, "自检")
-    result["self_check"] = self_check(lake, target, version=version)
+    result["self_check"] = self_check(lake, last_scored, version=version)
     return result
 
 

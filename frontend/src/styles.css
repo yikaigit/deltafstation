@@ -1,0 +1,835 @@
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #fafbfc;
+  --border: #e5e7eb;
+  --border-strong: #d1d5db;
+  --text: #1f2328;
+  --muted: #6b7280;
+  --faint: #9ca3af;
+  --primary: #185fa5;
+  --primary-weak: #e6f1fb;
+  --up: #d64545;
+  --up-weak: #fcebeb;
+  --down: #2e9e6b;
+  --down-weak: #e8f5ee;
+  --warn: #b7791f;
+  --warn-weak: #faedda;
+  --radius: 12px;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--primary);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+/* ---------- 顶部加载条 ---------- */
+.df-loading-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 3px;
+  width: 0;
+  background: var(--primary);
+  z-index: 2000;
+  opacity: 0;
+  transition: opacity 0.15s;
+  box-shadow: 0 0 8px rgba(24, 95, 165, 0.5);
+}
+
+.df-loading-bar.active {
+  opacity: 1;
+  width: 40%;
+  animation: df-loading-slide 1s ease-in-out infinite;
+}
+
+@keyframes df-loading-slide {
+  0% {
+    left: -40%;
+  }
+  100% {
+    left: 100%;
+  }
+}
+
+/* ---------- 顶栏 ---------- */
+.df-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  height: 58px;
+  padding: 0 28px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.df-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.df-brand-name {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.df-brand-sub {
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.df-nav {
+  display: flex;
+  gap: 4px;
+}
+
+.df-nav a {
+  padding: 6px 12px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.df-nav a:hover {
+  background: var(--surface-2);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.df-nav a.active {
+  background: var(--primary-weak);
+  color: var(--primary);
+  font-weight: 500;
+}
+
+.df-topbar-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.df-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 6px;
+  background: var(--faint);
+}
+
+.df-dot.ok {
+  background: var(--down);
+}
+
+.df-dot.warn {
+  background: var(--warn);
+}
+
+/* ---------- 布局 ---------- */
+.df-container {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 24px 28px 56px;
+}
+
+.df-page-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+
+.df-page-title {
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0;
+  line-height: 1.4;
+}
+
+.df-page-desc {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 2px 0 0;
+}
+
+.df-page-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.df-grid-4 {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.df-grid-2 {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.df-grid-2-1 {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 2fr 1fr;
+}
+
+/* ---------- 卡片 ---------- */
+.df-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.df-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.df-card-title {
+  font-size: 14px;
+  font-weight: 500;
+  margin: 0;
+}
+
+.df-card-sub {
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.df-card-body {
+  padding: 18px;
+}
+
+.df-card-body.tight {
+  padding: 0;
+}
+
+.df-subcard {
+  box-shadow: none;
+  background: var(--surface-2);
+}
+
+.df-subcard .df-card-body {
+  background: var(--surface);
+}
+
+.df-chart-pad {
+  padding: 8px;
+}
+
+/* ---------- 统计卡 ---------- */
+.df-stat {
+  padding: 16px 18px;
+}
+
+.df-stat-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.df-stat-value {
+  font-size: 24px;
+  font-weight: 600;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.df-stat-hint {
+  font-size: 12px;
+  color: var(--faint);
+  margin-top: 2px;
+}
+
+/* ---------- 表格 ---------- */
+.df-table-wrap {
+  overflow: auto;
+}
+
+.df-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.df-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-2);
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  z-index: 1;
+}
+
+.df-table tbody td,
+.df-table tbody th {
+  padding: 9px 14px;
+  border-bottom: 1px solid #f1f2f4;
+}
+
+.df-table tbody tr:hover {
+  background: var(--surface-2);
+}
+
+.df-card-body.tight .ant-table {
+  font-size: 13px;
+}
+
+.df-card-body.tight .ant-table-thead > tr > th {
+  background: var(--surface-2);
+  color: var(--muted);
+  font-weight: 500;
+  padding: 10px 14px;
+}
+
+.df-card-body.tight .ant-table-tbody > tr > td {
+  padding: 9px 14px;
+}
+
+.df-card-body.tight .ant-table-container {
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+
+/* ---------- 徽标 ---------- */
+.df-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  background: var(--surface-2);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.df-badge.strong_buy {
+  background: var(--up-weak);
+  color: var(--up);
+  border-color: #f7c1c1;
+}
+
+.df-badge.buy {
+  background: #fdf3f3;
+  color: #b03a3a;
+  border-color: #f5d5d5;
+}
+
+.df-badge.neutral {
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.df-badge.sell {
+  background: #f0f7f3;
+  color: #2f7d57;
+  border-color: #d5e9de;
+}
+
+.df-badge.strong_sell {
+  background: var(--down-weak);
+  color: var(--down);
+  border-color: #c9e6d7;
+}
+
+.df-badge.ok {
+  background: var(--down-weak);
+  color: var(--down);
+  border-color: #c9e6d7;
+}
+
+.df-badge.warn {
+  background: var(--warn-weak);
+  color: var(--warn);
+  border-color: #f0d9a8;
+}
+
+.df-badge.muted {
+  background: var(--surface-2);
+  color: var(--faint);
+}
+
+/* ---------- 维度条 ---------- */
+.df-dims {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+
+.df-dim {
+  width: 22px;
+  height: 6px;
+  border-radius: 3px;
+  background: #eef0f3;
+  overflow: hidden;
+}
+
+.df-dim > i {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+  border-radius: 3px;
+}
+
+/* ---------- 表单工具 ---------- */
+.df-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.df-spacer {
+  flex: 1;
+}
+
+.df-toolbar {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.df-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.df-field label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ---------- 键值表 ---------- */
+table.df-kv {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+table.df-kv th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  width: 96px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+table.df-kv td {
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+table.df-kv tr:last-child th,
+table.df-kv tr:last-child td {
+  border-bottom: 0;
+}
+
+/* ---------- 芯片 ---------- */
+.df-chips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.df-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.df-chip.ok {
+  background: var(--down-weak);
+  border-color: #c9e6d7;
+  color: #2f7d57;
+}
+
+.df-chip.warn {
+  background: var(--warn-weak);
+  border-color: #f0dcb4;
+  color: #9a6a15;
+}
+
+.df-chip.miss {
+  background: var(--surface-2);
+  color: var(--faint);
+}
+
+.df-chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--faint);
+  flex: 0 0 auto;
+}
+
+.df-chip.ok .df-chip-dot {
+  background: var(--down);
+}
+
+.df-chip.warn .df-chip-dot {
+  background: #d99b21;
+}
+
+.df-chip-sub {
+  color: var(--faint);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 文字工具 ---------- */
+.df-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.df-strong {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.df-muted {
+  color: var(--muted);
+}
+
+.df-faint {
+  color: var(--faint);
+}
+
+.df-small {
+  font-size: 12px;
+}
+
+.df-right {
+  text-align: right;
+}
+
+.df-nowrap {
+  white-space: nowrap;
+}
+
+.df-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.up {
+  color: var(--up);
+}
+
+.down {
+  color: var(--down);
+}
+
+.df-mb-16 {
+  margin-bottom: 16px;
+}
+
+.df-mt-8 {
+  margin-top: 8px;
+}
+
+.df-mt-16 {
+  margin-top: 16px;
+}
+
+/* ---------- 行业热力条 ---------- */
+.df-heat-row {
+  display: grid;
+  grid-template-columns: 96px 1fr 56px;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+}
+
+.df-heat-track {
+  height: 16px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.df-heat-track > i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+}
+
+/* ---------- 覆盖矩阵 ---------- */
+.df-cover-table td.df-cover-cell {
+  text-align: center;
+  padding: 5px;
+  font-size: 12px;
+  border-bottom: 1px solid #fff;
+  border-radius: 4px;
+  min-width: 46px;
+}
+
+/* ---------- 热力图 ---------- */
+.df-heat-grid {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.df-heat-block {
+  min-width: 260px;
+}
+
+.df-heat-title {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+table.df-heat-table {
+  border-collapse: separate;
+  border-spacing: 3px;
+  font-size: 12px;
+}
+
+table.df-heat-table th {
+  background: none;
+  border: 0;
+  padding: 4px 6px;
+  color: var(--muted);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+table.df-heat-table td {
+  text-align: center;
+  padding: 7px 4px;
+  border-radius: 6px;
+  min-width: 62px;
+  font-variant-numeric: tabular-nums;
+}
+
+table.df-grid-heat td.df-grid-cell.best {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+  font-weight: 600;
+}
+
+.df-corr-rowhead {
+  position: static !important;
+  background: var(--surface-2) !important;
+  z-index: auto !important;
+}
+
+.df-heat-scale {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.df-heat-bar {
+  height: 8px;
+  flex: 1;
+  max-width: 220px;
+  border-radius: 4px;
+}
+
+/* ---------- 告警 ---------- */
+.df-warn-box {
+  border-left: 3px solid var(--warn);
+  background: var(--warn-weak);
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+
+.df-warn-title {
+  font-size: 12px;
+  color: var(--warn);
+  margin-bottom: 4px;
+  font-weight: 500;
+}
+
+.df-warn-box ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* ---------- 抽屉内容 ---------- */
+.df-drawer-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.df-drawer-h3 {
+  margin: 20px 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+
+.df-dim-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.df-dim-row {
+  display: grid;
+  grid-template-columns: 44px 1fr 48px;
+  align-items: center;
+  gap: 10px;
+}
+
+.df-dim-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.df-dim-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.df-dim-track > i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--primary);
+}
+
+.df-dim-value {
+  font-size: 12px;
+  text-align: right;
+  color: var(--text);
+}
+
+.df-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.df-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.df-metric-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.df-metric-value {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.df-metric-hint {
+  font-size: 11px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 1100px) {
+  .df-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .df-grid-2-1,
+  .df-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .df-container {
+    padding: 16px;
+  }
+
+  .df-grid-4 {
+    grid-template-columns: 1fr;
+  }
+
+  .df-topbar {
+    gap: 12px;
+    padding: 0 16px;
+  }
+
+  .df-brand-sub {
+    display: none;
+  }
+}

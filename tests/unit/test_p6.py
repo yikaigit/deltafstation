@@ -16,13 +16,43 @@ from backend.core import catchup as cu
 
 
 @pytest.fixture()
-def lake(tmp_path):
-    from backend.core.config import load_config
+def lake(tmp_path, monkeypatch):
+    """临时数据根，并把 get_config() 也指过去。
+
+    ⚠️ 以前这里只用 load_config(root=tmp_path) 造 Lake，没有改全局
+    get_config()；而 TestSelfCheck._write_snapshot 走的是 get_score_store()
+    → get_config()，结果把 3 行合成样本写进了**真实**打分快照，
+    覆盖掉当天 300 只标的的数据。
+    """
+    import backend.core.config as config_mod
+
+    real_load = config_mod.load_config
+    monkeypatch.setattr(
+        config_mod,
+        "load_config",
+        lambda path=None, root=tmp_path: real_load(path=path, root=tmp_path),
+    )
+    config_mod.get_config.cache_clear()
+
+    from backend.core.config import get_config
     from backend.core.lake import Lake
 
-    cfg = load_config(root=tmp_path)
+    cfg = get_config()
     cfg.paths.ensure()
-    return Lake(cfg)
+    lake = Lake(cfg)
+    # 种子日历：否则 get_calendar() 退化为「周一至周五」，测试会隐式依赖
+    # 真实数据湖里的日历（旧代码就是这么碰巧通过的）。
+    lake.write(
+        "calendar",
+        pd.DataFrame(
+            {
+                "date": pd.bdate_range("2020-01-01", "2026-12-31"),
+                "is_trading_day": True,
+            }
+        ),
+    )
+    yield lake
+    config_mod.get_config.cache_clear()
 
 
 def _write_bars(lake, dates, codes, close=10.0):
@@ -130,6 +160,38 @@ class TestGapReport:
         assert "2026-10-16" in report.datasets["valuation"].missing_days
         assert "2026-10-16" in report.days_to_fill
 
+    def test_calendar_stale_flag(self, lake):
+        """BUG-001：日历止于 11-17、as_of 是 12-29 → 必须标 calendar_stale。
+
+        旧行为是默默把 target 算成 11-17 并显示「数据已齐」，用户以为数据到最新了。
+        """
+        path = lake.file_path("calendar")
+        path.unlink()
+        lake.write(
+            "calendar",
+            pd.DataFrame(
+                {
+                    "date": pd.bdate_range("2026-09-01", "2026-11-17"),
+                    "is_trading_day": True,
+                }
+            ),
+        )
+
+        report = cu.gap_report(lake=lake, as_of="2026-12-29", lookback_days=5)
+        assert report.target == "2026-11-17"
+        assert report.calendar_last == "2026-11-17"
+        assert report.calendar_stale is True
+        payload = report.to_dict()
+        assert payload["calendar_stale"] is True
+        assert payload["calendar_last"] == "2026-11-17"
+        assert "交易日历止于" in payload["note"]
+
+    def test_calendar_not_stale_when_covered(self, lake):
+        """日历覆盖到基准日之后 → 不应误报过期（夹具日历到 2026-12-31）。"""
+        report = cu.gap_report(lake=lake, as_of="2026-10-16", lookback_days=2)
+        assert report.calendar_stale is False
+        assert report.calendar_last == "2026-12-31"
+
 
 class TestLandedReport:
     def test_pending_when_no_bars(self, lake):
@@ -232,6 +294,71 @@ class TestCatchUp:
         # 复权因子也是最贵的调用（300 次往返），数据齐时同样跳过
         assert calls["factors"] == 0
 
+    def test_refreshes_stale_calendar_before_gap(self, lake, monkeypatch):
+        """BUG-001：日历过期时先刷新日历再体检，目标日才能推进到今天。"""
+        from backend.core.calendar import Calendar
+
+        path = lake.file_path("calendar")
+        path.unlink()
+        lake.write(
+            "calendar",
+            pd.DataFrame(
+                {
+                    "date": pd.bdate_range("2026-09-01", "2026-11-17"),
+                    "is_trading_day": True,
+                }
+            ),
+        )
+        days = pd.bdate_range("2026-09-01", "2026-11-17")
+        _write_bars(lake, list(days), CODES)
+        _write_index(lake, list(days))
+        _write_valuation(lake, list(days), CODES)
+
+        calls, _ = self._patch(monkeypatch)
+        ensure_calls = []
+
+        def fake_ensure(self, start="2008-01-01", end=None):
+            ensure_calls.append(end)
+            frame = pd.DataFrame(
+                {
+                    "date": pd.bdate_range("2026-09-01", "2026-12-31"),
+                    "is_trading_day": True,
+                }
+            )
+            self.lake.write("calendar", frame)
+            self._cache = None
+            return len(frame)
+
+        monkeypatch.setattr(Calendar, "ensure", fake_ensure)
+
+        out = cu.catch_up(lake=lake, as_of="2026-12-29", lookback_days=5, score=False)
+
+        assert ensure_calls == ["2026-12-29"]
+        assert out["calendar_refreshed"] is True
+        assert out["gap"]["target"] == "2026-12-29"
+        assert out["gap"]["calendar_stale"] is False
+        # 12 月缺数据 → 必须进入补拉流程，而不是「数据已齐」什么都不做
+        assert calls["bars"], "刷新日历后应发现 12 月缺口并尝试补拉"
+        assert out["status"] in ("pending", "partial")
+
+    def test_calendar_ensure_failure_does_not_crash(self, lake, monkeypatch):
+        """刷新日历失败（断网）时沿用旧日历继续跑，不能整个任务报错。"""
+        from backend.core.calendar import Calendar
+
+        days = ["2026-10-15", "2026-10-16"]
+        _write_bars(lake, days, CODES)
+        _write_index(lake, days)
+        _write_valuation(lake, days, CODES)
+
+        def broken_ensure(self, start="2008-01-01", end=None):
+            raise RuntimeError("模拟断网")
+
+        monkeypatch.setattr(Calendar, "ensure", broken_ensure)
+        self._patch(monkeypatch)
+        out = cu.catch_up(lake=lake, as_of="2026-10-16", lookback_days=2, score=False)
+        assert out["status"] == "complete"
+        assert out["calendar_refreshed"] is False
+
     def test_fills_missing_days(self, lake, monkeypatch):
         days_present = ["2026-10-15"]
         _write_bars(lake, days_present, CODES)
@@ -257,6 +384,20 @@ class TestCatchUp:
         calls, _ = self._patch(monkeypatch)
         cu.catch_up(lake=lake, as_of="2026-10-16", lookback_days=2, score=True)
         assert calls["score"] == []
+
+    def test_pending_target_still_scores_earlier_days(self, lake, monkeypatch):
+        """目标日（今天）没出数据，但更早的缺口是完整交易日 → 先打分，别拖着。
+
+        场景：上午 10 点补数据，12-29 还没出，但 11-18~12-28 都已经补齐，
+        不能因为 12-29 pending 就让 12 月全部没有分数。
+        """
+        calls, _ = self._patch(monkeypatch)
+        out = cu.catch_up(lake=lake, as_of="2026-10-16", lookback_days=2, score=True)
+
+        # 窗口内 10-15、10-16 都缺；fake ingest 不写真实数据 → 10-16 未到位
+        assert out["status"] == "partial"
+        assert calls["score"] == ["2026-10-15"], "只打分已补齐的更早交易日，绝不打目标日"
+        assert "已先补齐并打分" in out["message"]
 
     def test_scores_every_filled_day(self, lake, monkeypatch):
         """补了 3 天就要打 3 天的分，不能只打最后一天。"""

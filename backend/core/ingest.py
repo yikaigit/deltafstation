@@ -371,6 +371,12 @@ class Ingest:
     ) -> dict:
         """首次建仓全流程。"""
         cfg_start = _day(start or self.cfg.get("universe.start_date", "2008-01-01"))
+        if end is None:
+            # 日历过期会把 end 截断在旧日期（BUG-001），全量回填前先对齐到今天
+            try:
+                self.calendar.ensure()
+            except Exception as exc:  # pragma: no cover - 网络失败沿用旧日历
+                logger.warning("刷新交易日历失败，沿用本地日历：%s", exc)
         end = _day(end or self.calendar.latest_trading_day() or pd.Timestamp.today())
 
         summary: Dict[str, object] = {"start": cfg_start, "end": end}
@@ -418,6 +424,13 @@ class Ingest:
     ) -> dict:
         """每日增量更新（规格 §4.5 的第 1~8 步；第 9 步打分属 P2）。"""
         target = pd.Timestamp(trade_date) if trade_date else pd.Timestamp.today()
+
+        # 0. 对齐交易日历：日历过期时 latest_trading_day(target) 会返回旧日期，
+        #    每日更新就会一直「更新」那一天（BUG-001）。ensure 只在落后时联网。
+        try:
+            self.calendar.ensure(end=target)
+        except Exception as exc:  # pragma: no cover - 网络失败沿用旧日历
+            logger.warning("刷新交易日历失败，沿用本地日历：%s", exc)
 
         # 1. 判断交易日
         if not self.calendar.is_trading_day(target):

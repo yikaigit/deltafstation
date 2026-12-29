@@ -1,7 +1,7 @@
 """
 数据校验模块 —— L1 结构校验 + L2 逻辑自洽
 
-分层设计见 docs/data-source-and-adjustment.md：
+分层设计见 docs/system-spec.md §4.4：
     L1 结构校验（离线/全量/秒级）  文件格式级损坏
     L2 逻辑自洽（离线/全量/秒级）  能抓住绝大多数脏数据
     L3 外部对账（联网/抽样）       见 scripts/quality_check.py
